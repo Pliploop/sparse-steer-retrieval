@@ -1,10 +1,10 @@
 import {createClusterLabels} from './clusters.js?v=language8';
-import {createWaveformLayer} from './waveforms.js?v=print2';
+import {createWaveformLayer} from './waveforms.js?v=waves3';
 import {densitySurface} from './density.js?v=language8';
-export const palette=['#4057ce','#b45873','#3283aa','#bd8432','#218678','#9066ad','#cb6342','#415f93','#897d74'];
+export const palette=['#354aff','#f02b80','#009be7','#f39400','#00ac84','#9b42f6','#fc532d','#216bff','#af58ae'];
 const $=s=>document.querySelector(s),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
-const BACKGROUND_OPACITY=.68;
+const BACKGROUND_OPACITY=.9;
 const rgb=palette.map(c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)));
 const mix=(a,b,t)=>a+(b-a)*t;
 const opacity=kind=>kind==='result'?1:kind==='base'?.88:BACKGROUND_OPACITY;
@@ -100,8 +100,15 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
   function screen(p){const a=anchor(p);return{x:width/2+(a.x-width/2)*zoom+pan.x,y:height/2+(a.y-height/2)*zoom+pan.y};}
   function schedule(){if(!frame)frame=requestAnimationFrame(paint);}
   function fit(){glide(1,0,0);}
+  // Limit raster work on large HiDPI displays while the camera moves.
+  // Always restore native resolution for the stationary map and its labels.
+  function resolution(){
+    const native=window.devicePixelRatio||1;
+    if(!pinch&&!(drag&&moved)&&!destination&&elapsed>=duration)return native;
+    return Math.min(native,Math.max(1,Math.sqrt(2500000/(width*height))));
+  }
   function resize(){
-    const rect=stage.getBoundingClientRect(),ratio=window.devicePixelRatio||1;
+    const rect=stage.getBoundingClientRect(),ratio=resolution();
     if(width!==rect.width||height!==rect.height||pixelRatio!==ratio){width=rect.width;height=rect.height;pixelRatio=ratio;canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);world.style.width=width+'px';world.style.height=height+'px';viewport();}
     schedule();
   }
@@ -111,10 +118,11 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
     // a stalled main thread must never consume the entire transition unseen.
     const delta=lastFrame===null?0:clamp(now-lastFrame,0,50);lastFrame=now;
     elapsed=Math.min(duration,elapsed+delta);densityElapsed=Math.min(1000,densityElapsed+delta);
-    if(pixelRatio!==(window.devicePixelRatio||1))resize();if(!width||!height)return;
+    if(!width||!height)return;
+    advance(delta);
+    if(pixelRatio!==resolution())resize();
     ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);ctx.clearRect(0,0,width,height);
     if(!result)return;
-    advance(delta);
     slider.value=Math.log2(zoom);slider.setAttribute('aria-valuetext',Math.round(zoom*100)+'%');
     const t=duration?clamp(elapsed/duration,0,1):1,eased=t*t*(3-2*t),radius=clamp((width<700?1.25:1.95)*Math.sqrt(zoom),1,4);
     stage.classList.toggle('transitioning',t<1);world.dataset.zoom=zoom.toFixed(3);
@@ -132,16 +140,19 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
     const batches=new Map();grid=new Map();
     for(const p of points.values()){
       const color=rgb[p.cluster%palette.length],a=p.from;
-      p.current={x:mix(a.x,p.x,eased),y:mix(a.y,p.y,eased),r:mix(a.r,color[0],eased),g:mix(a.g,color[1],eased),b:mix(a.b,color[2],eased)};
+      if(!p.settled){
+        p.current={x:mix(a.x,p.x,eased),y:mix(a.y,p.y,eased),r:mix(a.r,color[0],eased),g:mix(a.g,color[1],eased),b:mix(a.b,color[2],eased)};
+        p.settled=t===1;
+      }
       const pos=screen(p.current);p.screen=pos;p.radius=p.kind==='result'?radius*2.2:radius;
       if(pos.x< -15||pos.y< -15||pos.x>width+15||pos.y>height+15)continue;
-      const cell=Math.floor(pos.x/32)+','+Math.floor(pos.y/32);if(!grid.has(cell))grid.set(cell,[]);grid.get(cell).push(p);
+      const cell=Math.floor(pos.x/32)+4096*Math.floor(pos.y/32);if(!grid.has(cell))grid.set(cell,[]);grid.get(cell).push(p);
       if(p.kind==='seed')continue;
       const layer=p.kind==='result'?2:p.kind==='base'?1:0,c=p.current;
       const packed=(Math.round(c.r)<<16)|(Math.round(c.g)<<8)|Math.round(c.b),key=layer*0x1000000+packed;
       let batch=batches.get(key);if(!batch){batch={layer,color:'#'+packed.toString(16).padStart(6,'0'),points:[]};batches.set(key,batch);}batch.points.push(p);
     }
-    waveforms.update(now,{zoom,radius,width,height,transitioning:t<1});
+    waveforms.update(now,{zoom,scale,width,height,transitioning:t<1});
     // Use the same interpolated camera positions as the dots: links stay attached
     // through lens changes, interrupted transitions, zoom and pan. Only the exact
     // retrieval results are connected, never approximate 2D or comparison peers.
@@ -158,9 +169,9 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
     // interpolation survives interrupted changes just like position does.
     for(const batch of [...batches.values()].sort((a,b)=>a.layer-b.layer)){
       ctx.fillStyle=batch.color;ctx.globalAlpha=opacity(batch.layer===2?'result':batch.layer===1?'base':'background');
-      ctx.beginPath();for(const p of batch.points){const r=p.radius*(1-(p.waveReveal||0));ctx.moveTo(p.screen.x+r,p.screen.y);ctx.arc(p.screen.x,p.screen.y,r,0,Math.PI*2);}ctx.fill();
+      ctx.beginPath();for(const p of batch.points){const r=p.radius*(1-(p.waveReveal||0));if(r<.3)continue;ctx.moveTo(p.screen.x+r,p.screen.y);ctx.arc(p.screen.x,p.screen.y,r,0,Math.PI*2);}ctx.fill();
     }
-    waveforms.draw(ctx);
+    waveforms.draw(ctx,width,height);
     ctx.globalAlpha=1;
     for(const[id,c]of cards){const p=points.get(id);if(p?.screen)c.style.transform=`translate(${p.screen.x}px,${p.screen.y}px)`;c.classList.toggle('playing',playingId===id);const waveVisible=waveforms.isVisible(id);c.classList.toggle('wave-visible',waveVisible);c.querySelector('.spatial-marker').tabIndex=waveVisible?-1:0;}
     const sounding=points.get(playingId);beacon.hidden=!sounding?.screen||waveforms.isVisible(playingId);
@@ -222,7 +233,12 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
     if(kind==='seed'){
       const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','-12 -12 24 24');icon.setAttribute('aria-hidden','true');icon.setAttribute('class','seed-star');const path=document.createElementNS(icon.namespaceURI,'path');path.setAttribute('d',STAR);icon.append(path);marker.append(icon);
     }
-    marker.onclick=e=>{e.stopPropagation();openCard(track.id);};marker.onfocus=()=>openCard(track.id);
+    marker.onclick=e=>{
+      e.stopPropagation();
+      // Touch taps are resolved after the map has ruled out a drag or pinch.
+      if(e.pointerType==='touch'||(e.detail&&performance.now()<suppressTapUntil))return;
+      openCard(track.id);
+    };marker.onfocus=()=>openCard(track.id);
     c.append(marker,cardContent(track,kind));
     c.addEventListener('focusin',()=>openCard(track.id));c.addEventListener('focusout',e=>{if(!c.contains(e.relatedTarget))closeCard();});
     if(p.screen)c.style.transform=`translate(${p.screen.x}px,${p.screen.y}px)`;
@@ -230,10 +246,12 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
   }
   function hit(x,y){
     if(y<54||y>height-130)return;
-    const waveform=waveforms.hit(x,y);if(waveform)return waveform;
+    const waveform=waveforms.hit(x,y);
     const cx=Math.floor(x/32),cy=Math.floor(y/32);let best=null,dist=Infinity;
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of grid.get((cx+i)+','+(cy+j))||[]){const d=(p.screen.x-x)**2+(p.screen.y-y)**2;if(d<Math.max(10,(p.radius||0)+2)**2&&d<dist){dist=d;best=p;}}
-    return best;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of grid.get(cx+i+4096*(cy+j))||[]){const d=(p.screen.x-x)**2+(p.screen.y-y)**2;if(d<Math.max(10,(p.radius||0)+2)**2&&d<dist){dist=d;best=p;}}
+    // A small dot beside a waveform still needs its own tap target.
+    if(best&&!waveforms.isVisible(best.id)&&dist<=(best.radius+2)**2)return best;
+    return waveform||best;
   }
   function render(r,options={}){
     const focusId=playingId||r.seed.id;
@@ -253,6 +271,7 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
     const key=densityKey();if(densityCache.has(key))setDensity(key,densityCache.get(key));
     else densityWorker.postMessage({key,points:r.plot,groups:r.clusters||[]});
     viewport();
+    waveforms.layout(scale);
     const target=points.get(focusId);
     if(viewChanged && zoom>1.05 && target && previousFocus){
       const a=anchor(target);
@@ -263,7 +282,7 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
     $('#map-explanation').textContent='Zoom in to listen · waveform: play / pause · ⓘ details · ☆ starting song';
     $('#cluster-legend').replaceChildren();resize();
   }
-  canvas.addEventListener('pointermove',e=>{if(drag||e.pointerType==='touch')return;const rect=stage.getBoundingClientRect(),p=hit(e.clientX-rect.left,e.clientY-rect.top);canvas.style.cursor=p?'pointer':'grab';waveforms.hover(p&&waveforms.isVisible(p.id)?p.id:null);});
+  canvas.addEventListener('pointermove',e=>{if(drag||e.pointerType==='touch')return;const rect=stage.getBoundingClientRect(),p=hit(e.clientX-rect.left,e.clientY-rect.top);canvas.style.cursor=p?'pointer':'grab';waveforms.hover(p&&zoom>=1.6?p.id:null);});
   canvas.addEventListener('pointerleave',()=>waveforms.hover(null));
   function approach(event,factor){
     const rect=stage.getBoundingClientRect();
@@ -285,7 +304,10 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
   }
   stage.addEventListener('pointerdown',e=>{
     if(e.target.closest('.spatial-content,.wave-action')){if(e.pointerType==='touch'&&!touches.size)suppressTapUntil=0;return;}
-    if(e.target.closest('button:not(.wave-play)'))return;
+    const marker=e.pointerType==='touch'&&e.target.closest('.spatial-marker');
+    if(marker)e.preventDefault(); // Delay focus until we know it's a tap.
+    else if(e.target.closest('button:not(.wave-play)'))return;
+    if(destination)schedule();
     destination=null;clearTimeout(longPressTimer);longPressed=false;
     closeCard(true);
     if(e.pointerType==='touch'){
@@ -295,8 +317,8 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
         return;
       }
     }
-    const bounds=stage.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,px:pan.x,py:pan.y,id:e.target.closest('.music-wave,.map-card')?.dataset.track||hit(e.clientX-bounds.left,e.clientY-bounds.top)?.id};moved=false;canvas.style.cursor='grabbing';
-    if(e.pointerType==='touch'&&drag.id&&waveforms.isVisible(drag.id))longPressTimer=setTimeout(()=>{if(drag&&!moved&&!pinch){longPressed=true;waveforms.inspect(drag.id);}},500);
+    const bounds=stage.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,px:pan.x,py:pan.y,marker,id:e.target.closest('.music-wave,.map-card')?.dataset.track||hit(e.clientX-bounds.left,e.clientY-bounds.top)?.id};moved=false;canvas.style.cursor='grabbing';
+    if(e.pointerType==='touch'&&drag.id&&zoom>=1.6)longPressTimer=setTimeout(()=>{if(drag&&!moved&&!pinch){longPressed=true;waveforms.inspect(drag.id);}},500);
   });
   window.addEventListener('pointermove',e=>{
     if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -312,19 +334,21 @@ export function createSpace({playButton,play,loadPeaks,chooseSeed,highlight,isBu
     clearTimeout(longPressTimer);
     const wasTouch=touches.delete(e.pointerId);
     if(wasTouch&&pinch){
+      schedule();
       suppressTapUntil=performance.now()+400;
       if(touches.size>=2)pinch={...touchPose(),zoom,pan:{...pan}};
       else{pinch=null;const remaining=touches.values().next().value;drag=remaining?{x:remaining.x,y:remaining.y,px:pan.x,py:pan.y}:null;}
       moved=true;return;
     }
-    if(!drag)return;const tappedId=drag.id;drag=null;canvas.style.cursor='grab';
+    if(!drag)return;const {id:tappedId,marker}=drag;drag=null;canvas.style.cursor='grab';
     if(wasTouch&&!cancelled&&!moved&&!longPressed&&!tappedId){
       if(lastTap&&performance.now()-lastTap.time<340&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<35){
         approach(e,1.9);lastTap=null;return;
       }
       lastTap={time:performance.now(),x:e.clientX,y:e.clientY};
     }
-    if(!cancelled&&!moved&&!longPressed&&performance.now()>suppressTapUntil){const rect=stage.getBoundingClientRect(),p=points.get(tappedId)||hit(e.clientX-rect.left,e.clientY-rect.top);if(p){if(waveforms.isVisible(p.id)){waveforms.activate(p.id);touchPreview=false;}else{openCard(p.id);touchPreview=wasTouch;}}else waveforms.select(null);}
+    if(!cancelled&&!moved&&!longPressed&&performance.now()>suppressTapUntil){const rect=stage.getBoundingClientRect(),p=points.get(tappedId)||hit(e.clientX-rect.left,e.clientY-rect.top);if(p){if(!marker&&(zoom>=1.6||waveforms.isVisible(p.id))){waveforms.activate(p.id);touchPreview=false;}else{openCard(p.id);touchPreview=wasTouch;}}else waveforms.select(null);}
+    if(moved)schedule();
     if(moved||longPressed)suppressTapUntil=performance.now()+200;
   }
   window.addEventListener('pointerup',e=>endPointer(e));

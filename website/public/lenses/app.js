@@ -1,9 +1,9 @@
 import {attachControls} from './transport.js?v=print2';
 import {stylizeControls} from './selectors.js?v=language8';
-import {createSpace,palette} from './space.js?v=print2';
+import {createSpace,palette} from './space.js?v=waves3';
 import {createClipPlayer} from './player.js?v=print2';
 import {createSpotifyPlayer} from './spotify.js?v=glass-player1';
-import {createWaveformStore} from './waveforms.js?v=print2';
+import {createWaveformStore} from './waveforms.js?v=waves3';
 const $=s=>document.querySelector(s),base=new URL('./data/',import.meta.url);
 const state={anchor:new URLSearchParams(location.search).get('map')==='anchor',manifest:null,clusterThemes:null,semanticProfiles:null,catalog:null,category:'instrumentation',basis:'text',full:false,seed:0,compare:false,busy:true,request:0,playback:null};
 const trackIndices=new Map(),views=new Map(),captions=new Map(),affinities=new Map(),pending=new Map();

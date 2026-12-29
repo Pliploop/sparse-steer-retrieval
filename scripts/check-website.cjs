@@ -122,6 +122,30 @@ async function check() {
     await wait(() => document.querySelectorAll('.map-card.result').length === 10)
     const ranks = () => L('#map-canvas').getAttribute('data-neighbours')
     const before = await ranks()
+    // At medium zoom, short envelopes must leave crowded songs as dots.
+    await L('#map-zoom').evaluate((el) => {
+      el.value = Math.log2(2.25)
+      el.dispatchEvent(new Event('input'))
+    })
+    await wait(() => {
+      const waves = document.querySelector('#music-waveforms').dataset
+      const zoom = Number(document.querySelector('#space-world').dataset.zoom)
+      return (
+        Math.abs(zoom - 2.25) < 0.01 &&
+        +waves.renderedCount > 0 &&
+        +waves.renderedCount < +waves.viewportCount
+      )
+    })
+    assert(await L('#player').evaluate((el) => getComputedStyle(el).backdropFilter.includes('blur')))
+    await p.mouse.move(730, 380)
+    await p.mouse.down()
+    await p.mouse.move(790, 405, { steps: 10 })
+    await p.mouse.up()
+    assert(await L('#clip-audio').evaluate((a) => a.paused))
+    assert.equal(await ranks(), before)
+    await click('#reset-map')
+    await wait(() => document.querySelector('#space-world').dataset.zoom === '1.000')
+    console.log('PASS medium zoom, glass player and pan without playback')
     await click('#projection')
     await wait(() => location.search.includes('map=anchor'))
     assert.equal(await ranks(), before)
