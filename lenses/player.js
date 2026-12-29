@@ -60,10 +60,10 @@ export function createTransport({onToggle}){
   };
 }
 
-export function createClipPlayer({onError,resolveSource,remote}){
+export function createClipPlayer({onError,resolveSource,remote,fade=false}){
   const audio=new Audio();audio.crossOrigin='anonymous';audio.preload='metadata';audio.id='clip-audio';audio.hidden=true;audio.setAttribute('aria-hidden','true');document.body.append(audio);
   let selected=null,reference=null,source=null,generation=0,loading=false,mode=null,remoteState={playing:false,loading:false},colorFor=()=>null;
-  let context=null,mediaSource=null;
+  let context=null,mediaSource=null,gain=null;
   const transport=createTransport({onToggle:()=>{if(selected||reference)play(selected||reference);}});
   function unlockAudio(){
     const AudioContext=window.AudioContext||window.webkitAudioContext;if(!AudioContext)return;
@@ -71,7 +71,7 @@ export function createClipPlayer({onError,resolveSource,remote}){
       if(!context){context=new AudioContext({latencyHint:'interactive'});context.addEventListener('statechange',refresh);}
       const connect=()=>{
         if(mediaSource||context.state!=='running')return;
-        const analyser=context.createAnalyser();analyser.fftSize=512;analyser.connect(context.destination);
+        const analyser=context.createAnalyser();analyser.fftSize=512;gain=context.createGain();analyser.connect(gain);gain.connect(context.destination);
         mediaSource=context.createMediaElementSource(audio);mediaSource.connect(analyser);transport.setAnalyser(analyser);refresh();
       };
       // Resume synchronously in the user's play gesture, before any source await.
@@ -84,7 +84,7 @@ export function createClipPlayer({onError,resolveSource,remote}){
   }
   function pause(){generation++;loading=false;audio.pause();remote?.pause();refresh();}
   async function play(track){
-    if(selected?.id===track.id&&mode==='audio'&&source){
+    if(selected?.id===track.id&&mode==='audio'&&source&&!audio.error){
       if(!audio.paused&&(!mediaSource||context.state==='running')){generation++;audio.pause();return;}
       unlockAudio();
       if(audio.currentTime>=source.end-.05)audio.currentTime=source.start;
@@ -92,7 +92,14 @@ export function createClipPlayer({onError,resolveSource,remote}){
     }
     if(selected?.id===track.id&&mode==='spotify'){remote.play(track);return;}
     unlockAudio();
-    const epoch=++generation;audio.pause();remote?.pause();selected=track;source=null;mode=null;loading=true;refresh();
+    if(fade)onError('');
+    const epoch=++generation;
+    if(fade&&gain&&!audio.paused&&context.state==='running'){
+      gain.gain.setTargetAtTime(0,context.currentTime,.008);
+      await new Promise(resolve=>setTimeout(resolve,35));
+      if(epoch!==generation)return;
+    }
+    audio.pause();remote?.pause();selected=track;source=null;mode=null;loading=true;refresh();
     try{
       const resolved=await resolveSource(track);if(epoch!==generation)return;
       if(!resolved){
@@ -105,6 +112,7 @@ export function createClipPlayer({onError,resolveSource,remote}){
   }
   ['playing','pause','ended','waiting','stalled','error'].forEach(type=>audio.addEventListener(type,()=>{
     if(mode!=='audio')return;
+    if(type==='playing'&&gain)gain.gain.setTargetAtTime(1,context.currentTime,.012);
     if(['playing','pause','ended'].includes(type))loading=false;
     if(type==='waiting')loading=true;
     if(type==='error'){loading=false;audio.pause();onError('This excerpt could not load. Please try another track.');}

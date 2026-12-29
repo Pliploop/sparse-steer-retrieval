@@ -11,8 +11,17 @@ function icon(kind){
   return svg;
 }
 
-export function createWaveformStore({base,indexFor,count}){
-  let manifest;
+export function createWaveformStore({base,indexFor,count,background,version}){
+  let manifest, packed, lookup;
+  async function backgroundPeaks(){
+    if(!lookup)lookup=new Map(background().map((idx,i)=>[idx,i]));
+    if(!packed)packed=fetch(new URL('background.bin?v='+version(),base)).then(async r=>{
+      if(!r.ok)return null;
+      const bytes=new Uint8Array(await r.arrayBuffer());
+      return bytes.length===lookup.size*64?bytes:null;
+    }).catch(()=>null);
+    return packed;
+  }
   const shards=new Map();
   async function shard(i,m){
     if(!shards.has(i)){
@@ -23,22 +32,43 @@ export function createWaveformStore({base,indexFor,count}){
     }
     return shards.get(i);
   }
-  return async ids=>{
+  return async (ids,deliver=()=>{})=>{
     manifest||=fetch(new URL('manifest.json',base),{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('Waveforms unavailable');return r.json();}).catch(e=>{manifest=null;throw e;});
     const m=await manifest;if(m.format!==1||m.bins!==64||m.count!==count())throw Error('Waveforms do not match this catalog');
     const groups=new Map(),output=new Map();
-    for(const id of ids){const i=indexFor(id);if(!Number.isInteger(i))continue;const s=Math.floor(i/m.shard_size);if(!groups.has(s))groups.set(s,[]);groups.get(s).push([id,i]);}
+    const shared=background?await backgroundPeaks():null;
+    for(const id of ids){
+      const i=indexFor(id);if(!Number.isInteger(i))continue;
+      const row=shared?lookup.get(i):undefined;
+      if(row!==undefined){
+        output.set(id,shared.subarray(row*64,(row+1)*64));
+        continue;
+      }
+      const s=Math.floor(i/m.shard_size);
+      if(!groups.has(s))groups.set(s,[]);
+      groups.get(s).push([id,i]);
+    }
+    deliver(output);
     const queue=[...groups];
     // Bound the network fan-out when a new viewport crosses many catalog shards.
-    await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{while(queue.length){const[s,rows]=queue.shift(),bytes=await shard(s,m);for(const[id,i]of rows){const offset=i%m.shard_size*m.bins;output.set(id,bytes.subarray(offset,offset+m.bins));}}}));
+    await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{while(queue.length){const[s,rows]=queue.shift(),bytes=await shard(s,m).catch(()=>null);
+      if(!bytes)continue;
+      const batch=new Map();
+      for(const[id,i]of rows){
+        const offset=i%m.shard_size*m.bins;
+        const values=bytes.subarray(offset,offset+m.bins);
+        output.set(id,values);batch.set(id,values);
+      }
+      deliver(batch);}}));
     return output;
   };
 }
 
 export function createWaveformLayer({stage,points,loadPeaks,play,inspect,chooseSeed,trackFor,schedule}){
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const layer=element('div','music-waveforms');layer.id='music-waveforms';layer.dataset.loading='0';stage.append(layer);
   const glyphs=new Map(),peaks=new Map(),pending=new Set(),failed=new Map();
-  let selected=null,playing=null,hovered=null,requestTimer=0,selectionTime=-Infinity,frameTime=0,liveLevels=null,reveal=0,revealTime=0,hitGrid=new Map();
+  let placementTimer,selected=null,playing=null,hovered=null,requestTimer=0,selectionTime=-Infinity,frameTime=0,liveLevels=null,reveal=0,revealTime=0,hitGrid=new Map();
   const queue=new Set();
   function request(ids){
     for(const id of ids)if(!peaks.has(id)&&!pending.has(id)&&(failed.get(id)||0)<performance.now()){pending.add(id);queue.add(id);}
@@ -46,10 +76,16 @@ export function createWaveformLayer({stage,points,loadPeaks,play,inspect,chooseS
     if(!queue.size||requestTimer)return;
     requestTimer=setTimeout(async()=>{
       requestTimer=0;const ids=[...queue];queue.clear();
-      try{const values=await loadPeaks(ids);for(const[id,data]of values)if(data.length===64)peaks.set(id,data);}
+      try{
+        await loadPeaks(ids,batch=>{
+          for(const[id,data]of batch)if(data.length===64)peaks.set(id,data);
+          selectionTime=-Infinity;schedule();
+        });
+        for(const id of ids)if(!peaks.has(id))failed.set(id,performance.now()+15000);
+      }
       catch{for(const id of ids)failed.set(id,performance.now()+15000);}
       finally{for(const id of ids)pending.delete(id);layer.dataset.loading=pending.size;selectionTime=-Infinity;schedule();}
-    },80);
+    },24);
   }
   function select(id){selected=id;selectionTime=-Infinity;schedule();}
   function activate(id){const p=points.get(id);if(!p)return;select(id);play(trackFor(p));}
@@ -75,7 +111,7 @@ export function createWaveformLayer({stage,points,loadPeaks,play,inspect,chooseS
   function liveShape(g,levels){
     if(!g.root)mount(points.get(g.id),g);
     if(!g.bars.length)for(let i=0;i<25;i++){const line=document.createElementNS(ns,'line');line.setAttribute('x1',2+i*4);line.setAttribute('x2',2+i*4);g.live.append(line);g.bars.push(line);}
-    for(let i=0;i<25;i++){const h=3+levels[i]*24;g.bars[i].setAttribute('y1',((32-h)/2).toFixed(2));g.bars[i].setAttribute('y2',((32+h)/2).toFixed(2));}
+    for(let i=0;i<25;i++){const h=3+g.base[i]**2*18+levels[i]*9;g.bars[i].setAttribute('y1',((32-h)/2).toFixed(2));g.bars[i].setAttribute('y2',((32+h)/2).toFixed(2));}
   }
   document.addEventListener('music-lenses-playback',({detail})=>{
     const previous=playing;playing=detail.playing?detail.id:null;if(detail.playing&&detail.id!==previous)select(detail.id);
@@ -88,29 +124,32 @@ export function createWaveformLayer({stage,points,loadPeaks,play,inspect,chooseS
   });
   function update(now,{zoom,width,height,transitioning}){
     frameTime=now;
-    const targetReveal=clamp((zoom-1.65)/1.55,0,1),dt=revealTime?Math.min(50,now-revealTime):16;revealTime=now;
-    reveal+=(targetReveal-reveal)*(1-Math.exp(-dt/65));
+    const targetReveal=clamp((zoom-1.15)/2.1,0,1),dt=revealTime?Math.min(50,now-revealTime):16;revealTime=now;
+    reveal=reduced.matches?targetReveal:reveal+(targetReveal-reveal)*(1-Math.exp(-dt/65));
     if(Math.abs(targetReveal-reveal)<.002)reveal=targetReveal;else schedule();
-    const waveWidth=width<700?72:88;
+    const detail=clamp((zoom-1.4)/4,0,1);
+    const waveWidth=15+detail*(width<700?62:86);
     layer.dataset.reveal=reveal.toFixed(3);layer.dataset.selected=selected||'';
     if(!reveal&&!glyphs.size){layer.dataset.count='0';return;}
     for(const p of points.values())p.waveReveal=0;
-    if(now-selectionTime>=100){
+    if(now-selectionTime>=80){
       selectionTime=now;
-      const occupied=[],chosen=new Set(),labels=new Set(),candidates=[...points.values()].filter(p=>p.screen&&p.screen.x>=0&&p.screen.x<=width&&p.screen.y>=0&&p.screen.y<=height);
+      const occupied=[],chosen=new Set(),labels=new Set(),candidates=[...points.values()].filter(p=>p.screen&&p.screen.x>=0&&p.screen.x<=width&&p.screen.y>=56&&p.screen.y<=height-135);
       layer.dataset.viewportCount=candidates.length;
       const priority=p=>p.id===selected?0:p.id===playing?1:p.id===hovered?2:p.kind==='seed'?3:p.kind==='result'?4:glyphs.get(p.id)?.root?5:6;
       candidates.sort((a,b)=>priority(a)-priority(b)||((a.screen.x-width/2)**2+(a.screen.y-height/2)**2)-((b.screen.x-width/2)**2+(b.screen.y-height/2)**2));
       const rect=stage.getBoundingClientRect();
-      for(const e of document.querySelectorAll('.floating-controls,.top-left-tools,.top-right-tools,.zoom-pill,#player:not([hidden]),#cluster-labels[data-visible=true] button')){const r=e.getBoundingClientRect();occupied.push({x:r.x-rect.x-10,y:r.y-rect.y-8,w:r.width+20,h:r.height+16});}
+      for(const e of document.querySelectorAll('.canvas-key,.floating-controls,.top-left-tools,.top-right-tools,.zoom-pill,#player:not([hidden]),#cluster-labels[data-visible=true] button')){const r=e.getBoundingClientRect();occupied.push({x:r.x-rect.x-10,y:r.y-rect.y-8,w:r.width+20,h:r.height+16});}
       // Every on-frame track gets a frozen waveform. Only labels and DOM controls
       // are collision-limited; the complete waveform layer stays in the canvas.
       if(reveal>0)for(const p of candidates){
         chosen.add(p.id);
-        if(labels.size>=Math.min(150,Math.floor(width*height/4800))&&p.id!==hovered&&p.id!==selected&&p.id!==playing)continue;
-        const special=p.id===selected||p.id===playing,w=Math.max(waveWidth+(special?24:0),reveal>.45?(width<700?116:140):0);
-        const below=p.screen.y<(width<1000?210:150);
-        const r={x:p.screen.x-w/2-7,y:p.screen.y-(special&&!below?75:25),w:w+14,h:reveal>.45?(special?140:78):46};
+        if(labels.size>=Math.min(150,Math.floor(width*height/15500))&&p.id!==hovered&&p.id!==selected&&p.id!==playing)continue;
+        const special=p.id===selected||p.id===playing;
+        if(!special&&p.id!==hovered&&(detail<.38||transitioning))continue;
+        const w=Math.max(waveWidth+(special?24:0),reveal>.45?(width<700?116:140):0);
+        const below=p.screen.y<140;
+        const r={x:p.screen.x-w/2-7,y:p.screen.y-(special&&!below?75:25),w:w+14,h:reveal>.45?(special?155:90):46};
         if(!special&&p.id!==hovered&&(r.x<5||r.x+r.w>width-5||r.y<5||r.y+r.h>height-7||occupied.some(b=>r.x<b.x+b.w&&r.x+r.w>b.x&&r.y<b.y+b.h&&r.y+r.h>b.y)))continue;
         labels.add(p.id);occupied.push(r);
       }
@@ -122,23 +161,33 @@ export function createWaveformLayer({stage,points,loadPeaks,play,inspect,chooseS
       }
       for(const[id,g]of glyphs){if(labels.has(id)&&!g.root)mount(points.get(id),g);else if(!labels.has(id)&&g.root&&!g.root.contains(document.activeElement)){g.root.remove();g.root=null;g.bars=[];}}
     }
+    // A camera movement can end between two placement passes.
+    if(selectionTime<now&&now-selectionTime<80&&!placementTimer){
+      placementTimer=setTimeout(()=>{placementTimer=null;schedule()},85);
+    }
     let moving=false;hitGrid=new Map();
     const nearby=new Map();for(const p of points.values()){if(!p.screen)continue;const key=Math.floor(p.screen.x/64)+','+Math.floor(p.screen.y/64);if(!nearby.has(key))nearby.set(key,[]);nearby.get(key).push(p);}
     for(const[id,g]of glyphs){
       const p=points.get(id);if(!p){g.root?.remove();glyphs.delete(id);continue;}
-      const t=clamp((now-g.start)/220,0,1);g.reveal=g.from+(g.target-g.from)*(t*t*(3-2*t));if(t<1)moving=true;
+      const t=reduced.matches?1:clamp((now-g.start)/220,0,1);g.reveal=g.from+(g.target-g.from)*(t*t*(3-2*t));if(t<1)moving=true;
       if(g.target===0&&t===1){g.root?.remove();glyphs.delete(id);continue;}
       const amount=g.reveal*reveal;p.waveReveal=amount;g.amount=amount;
       const active=id===playing,expanded=id===selected||active,scale=expanded?1.12:1;
       let spacing=waveWidth/0.72;const cx=Math.floor(p.screen.x/64),cy=Math.floor(p.screen.y/64);
       for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(const q of nearby.get((cx+x)+','+(cy+y))||[])if(q!==p)spacing=Math.min(spacing,Math.hypot(q.screen.x-p.screen.x,q.screen.y-p.screen.y));
-      g.width=expanded||id===hovered?waveWidth*scale:clamp(spacing*.72,14,waveWidth);g.height=expanded||id===hovered?28*scale:Math.max(7,28*g.width/waveWidth);
-      if(p.kind==='result'&&!expanded&&id!==hovered){g.width=Math.min(waveWidth,g.width*1.25);g.height=Math.max(7,28*g.width/waveWidth);}
+      const emphasis=expanded||id===hovered;
+      const w=emphasis?Math.max(70,waveWidth)*scale:clamp(spacing*.78,9,waveWidth);
+      const h=emphasis?29*scale:clamp(w*.35,5,29);
+      const goal=p.kind==='result'&&!emphasis?Math.min(waveWidth,w*1.25):w;
+      const smooth=g.amount&&!reduced.matches?1-Math.exp(-dt/45):1;
+      g.width+=smooth*(goal-g.width);g.height=g.height?g.height+smooth*(h-g.height):h;
+      if(Math.abs(g.width-goal)>.4||Math.abs(g.height-h)>.4)moving=true;
+
       const c=p.current;g.color=p.kind==='seed'?'#f59e0b':`rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})`;
       if(amount>.35)for(let x=Math.floor((p.screen.x-g.width/2)/32);x<=Math.floor((p.screen.x+g.width/2)/32);x++)for(let y=Math.floor((p.screen.y-15)/32);y<=Math.floor((p.screen.y+15)/32);y++){const key=x+','+y;if(!hitGrid.has(key))hitGrid.set(key,[]);hitGrid.get(key).push(g);}
       if(!g.root)continue;
       g.root.style.transform=`translate(${p.screen.x}px,${p.screen.y}px)`;g.root.style.width=g.width+'px';g.root.style.setProperty('--wave-color',g.color);g.root.style.opacity=amount;
-      g.root.style.setProperty('--wave-label-opacity',clamp((reveal-.35)/.5,0,1));g.root.style.setProperty('--wave-scale',scale);g.root.style.setProperty('--wave-morph',amount);g.root.style.setProperty('--wave-height',g.height+'px');
+      g.root.style.setProperty('--wave-label-opacity',emphasis?1:clamp((detail-.38)/.28,0,1));g.root.style.setProperty('--wave-scale',scale);g.root.style.setProperty('--wave-morph',amount);g.root.style.setProperty('--wave-height',g.height+'px');
       g.root.style.setProperty('--wave-actions-top',p.screen.y<(width<1000?210:150)?'59px':width<700?'-65px':'-54px');
       g.root.classList.toggle('is-selected',id===selected);g.root.classList.toggle('is-playing',active);g.root.classList.toggle('is-seed',p.kind==='seed');
       g.root.dataset.live=String(active&&!!liveLevels);g.root.dataset.kind=p.kind;
@@ -154,12 +203,12 @@ export function createWaveformLayer({stage,points,loadPeaks,play,inspect,chooseS
     ctx.lineCap='round';
     let rendered=0;for(const[id,g]of glyphs){
       const p=points.get(id),a=g.amount;if(!p?.screen||a<=0)continue;
-      if(p.screen.x>=0&&p.screen.x<=ctx.canvas.clientWidth&&p.screen.y>=0&&p.screen.y<=ctx.canvas.clientHeight)rendered++;
+      if(p.screen.x>=0&&p.screen.x<=ctx.canvas.clientWidth&&p.screen.y>=56&&p.screen.y<=ctx.canvas.clientHeight-135)rendered++;
       // The live SVG replaces only this shape, without repainting any other track.
-      ctx.globalAlpha=(id===playing&&liveLevels?0:1)*a*(p.kind==='background'?.8:1);ctx.strokeStyle=g.color;
+      ctx.globalAlpha=(id===playing&&liveLevels?0:1)*a*(p.kind==='background'&&id!==hovered&&id!==selected?.67:1);ctx.strokeStyle=g.color;
       const w=(p.radius*2+(g.width-p.radius*2)*a),h=g.height*a;
-      ctx.lineWidth=Math.max(1.25,w/42);ctx.beginPath();
-      const bars=clamp(Math.floor(w/3),5,25);for(let i=0;i<bars;i++){const x=p.screen.x-w/2+(i+.5)*w/bars,v=2+g.base[Math.floor(i*25/bars)]*(h-2);ctx.moveTo(x,p.screen.y-v/2);ctx.lineTo(x,p.screen.y+v/2);}ctx.stroke();
+      ctx.lineWidth=clamp(w/30,1.5,2.7);ctx.beginPath();
+      const bars=clamp(Math.floor(w/3),3,25);for(let i=0;i<bars;i++){const x=p.screen.x-w/2+(i+.5)*w/bars,v=1.5+g.base[Math.floor(i*25/bars)]**2*(h-1.5);ctx.moveTo(x,p.screen.y-v/2);ctx.lineTo(x,p.screen.y+v/2);}ctx.stroke();
       if(p.kind==='seed'){ctx.save();ctx.globalAlpha=a;ctx.translate(p.screen.x-w/2-8,p.screen.y);ctx.scale(.65,.65);ctx.fillStyle='#f59e0b';ctx.strokeStyle=getComputedStyle(stage).backgroundColor;ctx.lineWidth=1.6;const star=new Path2D(STAR);ctx.fill(star);ctx.stroke(star);ctx.restore();}
     }
     layer.dataset.renderedCount=rendered;
