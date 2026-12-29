@@ -1,114 +1,100 @@
 import { useEffect, useRef, useState } from 'react'
-import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
-import { hexToRgba } from '../theme.js'
 
-// Only the concept word is coloured and steered. `dir` is +1 amplify / -1 suppress.
-const PHRASES = [
-  { pre: 'have more ', word: 'piano', dir: +1, color: '#7B3FF2' },
-  { pre: 'be ', word: 'grittier', dir: +1, color: '#FB8B24' },
-  { pre: 'be ', word: 'punchier', dir: +1, color: '#E23B34' },
-  { pre: 'sound more ', word: 'ambient', dir: +1, color: '#00B4D8' },
-  { pre: 'have ', word: 'female vocals', dir: +1, color: '#EC4F9E' },
-  { pre: 'be ', word: 'less loud', dir: -1, color: '#2E6FD6' },
-  { pre: 'lose the ', word: 'guitar', dir: -1, color: '#1FA347' },
-]
+const words = ['more piano', 'less bass', 'more guitar', 'softer vocals']
+function bayer(x, y) {
+  let n = 0
+  for (let bit = 0; bit < 3; bit++) {
+    n = 4 * n + [0, 2, 3, 1][((x >> bit) & 1) + 2 * ((y >> bit) & 1)]
+  }
+  return (n + 0.5) / 64
+}
+const thresholds = Array.from({ length: 64 }, (_, i) => bayer(i % 8, i >> 3))
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+// An abstract, ordered-dither illustration. The measured curve lives in the player.
+function draw(canvas, time) {
+  const ctx = canvas.getContext('2d')
+  const { width: w, height: h } = canvas
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = getComputedStyle(canvas).color
+  for (let x = 0; x < w; x++) {
+    const u = x / w,
+      envelope = Math.sin(Math.PI * u) ** 1.3
+    const waves = [0, 1, 2].map((i) => {
+      const phase = u * (7 + i * 1.5) + i * 2.4 + time * (i === 1 ? -0.35 : 0.26)
+      return [
+        h * (0.5 + envelope * (0.225 * Math.sin(phase) + 0.08 * Math.cos(phase * 2.1))),
+        h * (0.004 + envelope * (0.055 + 0.035 * Math.cos(phase * 1.5 + time * 0.2))),
+      ]
+    })
+    for (let y = 0; y < h; y++) {
+      let v = 0
+      for (const [mid, r] of waves) v += Math.exp(-0.5 * ((y - mid) / r) ** 2)
+      if (v * (0.38 + 0.62 * envelope) > thresholds[(y % 8) * 8 + (x % 8)]) ctx.fillRect(x, y, 1, 1)
+    }
+  }
+}
 
-/**
- * The paper's idea in one loop: a concept is typed, then a slider steers it. The
- * concept word grows/brightens as the slider goes up (amplify) and shrinks/dims
- * as it goes down (suppress). One shared motion value drives the thumb, the
- * filled track, and the word so they move together. SSR-safe: renders the first
- * concept steered.
- */
 export default function SteerHeadline() {
-  const [idx, setIdx] = useState(0)
-  const [sub, setSub] = useState(PHRASES[0].pre.length + PHRASES[0].word.length)
-  const [typing, setTyping] = useState(false)
-  const pos = useMotionValue(PHRASES[0].dir > 0 ? 0.9 : 0.1) // 0 suppress .. 1 amplify
-
-  const thumbLeft = useTransform(pos, [0, 1], ['0%', '100%'])
-  const fillWidth = useTransform(pos, (v) => `${v * 100}%`)
-  const wordScale = useTransform(pos, [0, 0.5, 1], [0.8, 1, 1.22])
-  const wordOpacity = useTransform(pos, [0, 0.5, 1], [0.5, 0.85, 1])
-
-  const idxRef = useRef(0)
+  const ref = useRef(null)
+  const [index, setIndex] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const phase = useRef(0)
   useEffect(() => {
-    let cancelled = false
-    async function loop() {
-      let first = true
-      while (!cancelled) {
-        const i = idxRef.current
-        const p = PHRASES[i]
-        const full = p.pre.length + p.word.length
-        if (!first) {
-          // type the next concept in from the centre
-          pos.set(0.5)
-          setTyping(true)
-          for (let s = 0; s <= full && !cancelled; s++) {
-            setSub(s)
-            await wait(45)
-          }
-          setTyping(false)
-        }
-        first = false
-        await wait(320)
-        // steer toward the concept's direction
-        await animate(pos, p.dir > 0 ? 0.94 : 0.06, { duration: 0.95, ease: 'easeInOut' }).finished
-        await wait(1000)
-        // ease back to neutral so the movement is unmistakable
-        await animate(pos, 0.5, { duration: 0.7, ease: 'easeInOut' }).finished
-        await wait(250)
-        // delete
-        setTyping(true)
-        for (let s = full; s >= p.pre.length && !cancelled; s--) {
-          setSub(s)
-          await wait(22)
-        }
-        idxRef.current = (i + 1) % PHRASES.length
-        setIdx(idxRef.current)
+    const canvas = ref.current
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+    let visible = true,
+      frame,
+      last = 0,
+      time = phase.current
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+    })
+    observer.observe(canvas)
+    function tick(now) {
+      const dt = now - last
+      if (visible && !paused && !reduce.matches && dt > 65) {
+        const next = time + Math.min(dt, 100) / 1000
+        if (Math.floor(time / 5) !== Math.floor(next / 5)) setIndex((i) => (i + 1) % words.length)
+        phase.current = time = next
+        draw(canvas, time)
+        last = now
       }
+      if (!paused && !reduce.matches) frame = requestAnimationFrame(tick)
     }
-    loop()
+    const repaint = () => draw(canvas, time)
+    const theme = new MutationObserver(repaint)
+    theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
+    function start() {
+      canvas.parentElement.disabled = reduce.matches
+      cancelAnimationFrame(frame)
+      repaint()
+      if (!paused && !reduce.matches) frame = requestAnimationFrame(tick)
+    }
+    reduce.addEventListener('change', start)
+    start()
     return () => {
-      cancelled = true
+      reduce.removeEventListener('change', start)
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      theme.disconnect()
     }
-  }, [pos])
-
-  const p = PHRASES[idx]
-  const shown = (p.pre + p.word).slice(0, sub)
-  const preShown = shown.slice(0, Math.min(sub, p.pre.length))
-  const wordShown = sub > p.pre.length ? shown.slice(p.pre.length) : ''
-
+  }, [paused])
   return (
-    <span className="whitespace-pre-wrap">
-      {preShown}
-      <span className="relative inline-block pb-5 align-baseline">
-        <motion.span
-          className="inline-block font-semibold"
-          style={{ color: p.color, scale: wordScale, opacity: wordOpacity, transformOrigin: 'left center' }}
-        >
-          {wordShown}
-        </motion.span>
-        <span
-          aria-hidden
-          className="ml-[3px] inline-block h-[0.9em] w-[2px] translate-y-[0.1em] rounded-full"
-          style={{ backgroundColor: p.color, opacity: typing ? 1 : 0, animation: typing ? 'none' : undefined }}
-        />
-        {wordShown && (
-          <span
-            className="absolute inset-x-0 bottom-1.5 block h-1 rounded-full"
-            style={{ backgroundColor: hexToRgba(p.color, 0.16) }}
-          >
-            <motion.span className="absolute inset-y-0 left-0 rounded-full" style={{ width: fillWidth, backgroundColor: hexToRgba(p.color, 0.55) }} />
-            <motion.span
-              className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white shadow-[0_1px_5px_rgba(0,0,0,0.3)] dark:border-neutral-900"
-              style={{ left: thumbLeft, backgroundColor: p.color }}
-            />
-          </span>
-        )}
-      </span>
-    </span>
+    <>
+      <h1>
+        Find music like this,
+        <br />
+        with <span key={index}>{words[index]}</span>.
+      </h1>
+      <button
+        className="print"
+        onClick={() => setPaused(!paused)}
+        aria-label={paused ? 'Resume illustration' : 'Pause illustration'}
+        aria-pressed={paused}
+      >
+        <canvas ref={ref} width="272" height="206" />
+        <small aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</small>
+      </button>
+    </>
   )
 }

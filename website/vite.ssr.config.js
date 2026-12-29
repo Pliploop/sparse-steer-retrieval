@@ -9,6 +9,7 @@ export default defineConfig({
     __HAS_BACKEND__: JSON.stringify(false),
   },
   build: {
+    copyPublicDir: false,
     ssr: 'src/ssr-check.jsx',
     outDir: 'dist-ssr',
     rollupOptions: { output: { entryFileNames: 'ssr-check.js' } },

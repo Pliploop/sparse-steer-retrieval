@@ -1,0 +1,43 @@
+@font-face {
+  font-family: Geist;
+  src: url('./fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Geist Serif;
+  src: url('./fonts/GeistSerif-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Geist Mono;
+  src: url('./fonts/GeistMono-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+:root {
+  --display: 'Geist Serif', Georgia, serif;
+  --body: Geist, system-ui, sans-serif;
+  --mono: 'Geist Mono', monospace;
+  --sheet: #f5f2ea;
+  --type: #19213d;
+  --blue: #3046e8;
+  --secondary: #555d73;
+  --rule: #19213d33;
+}
+:root[data-theme='dark'] {
+  --sheet: #10162b;
+  --type: #f5f2ea;
+  --blue: #96abff;
+  --secondary: #b3bbd2;
+  --rule: #f5f2ea38;
+}
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1000;
+  opacity: 0.04;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 150 150' xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}

@@ -1,19 +1,30 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="./logo.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sparse Steerable Retrieval — open-vocabulary concept control for music retrieval</title>
-    <meta
-      name="description"
-      content="Steer dense music retrieval along free-form text concepts with sparse autoencoders and sparse inversion. ISMIR 2026 paper on arXiv."
-    />
-    <link rel="preconnect" href="https://rsms.me/" />
-    <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sparse Steerable Retrieval · ISMIR 2026</title>
+  <meta name="description" content="Find music like a starting track with more guitar or less distortion. Listen to examples and explore how sparse features change music search." />
+  <link rel="canonical" href="https://pliploop.github.io/sparse-steer-retrieval/" />
+  <meta property="og:title" content="Sparse Steerable Retrieval" />
+  <meta property="og:description" content="Choose a song, describe a change and listen to the search results." />
+  <meta property="og:image" content="https://pliploop.github.io/sparse-steer-retrieval/ssr-walkthrough-poster.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+  <link rel="stylesheet" href="/type.css" />
+  <script>document.documentElement.dataset.theme=localStorage.getItem('ssr-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')</script>
+</head>
+<body>
+  <div id="root">
+    <noscript>
+      <main class="wrap">
+        <h1>Sparse Steerable Retrieval</h1>
+        <p>Start with a song and describe what you’d like to change. We use a sparse autoencoder to find songs that match that description while keeping other qualities of the starting track.</p>
+        <p>Julien Guinot, Alain Riou, Elio Quinton and György Fazekas. ISMIR 2026.</p>
+        <p><a href="https://arxiv.org/abs/2608.08757">Read the paper</a> or <a href="https://github.com/Pliploop/sparse-steer-retrieval">browse the code</a>. Enable JavaScript to listen to the examples.</p>
+      </main>
+    </noscript>
+  </div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
 </html>
