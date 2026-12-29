@@ -1,6 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 
-const words = ['more piano', 'less bass', 'more guitar', 'softer vocals']
+const phrases = ['more guitar', 'less bass', 'more piano', 'softer vocals']
+const ease = (t) => (1 - Math.cos(Math.PI * Math.max(0, Math.min(t, 1)))) / 2
+
+// Type, steer away from centre, hold, return, erase.
+function Phrase({ time }) {
+  const text = phrases[Math.floor(time / 4.5) % phrases.length]
+  const t = time % 4.5
+  const count = Math.min(text.length, Math.floor(t / 0.045), Math.ceil((4.5 - t) / 0.024))
+  const direction = text.startsWith('more') ? 1 : -1
+  const amount = direction * (ease((t - 0.9) / 0.95) - ease((t - 3.15) / 0.7))
+  const split = text.indexOf(' ') + 1
+  const typed = text.slice(0, count)
+  return (
+    <span
+      className="phrase"
+      data-typing={count < text.length}
+      style={{ '--position': 50 + 44 * amount + '%' }}
+    >
+      {typed.slice(0, split)}
+      <span style={{ fontSize: 1 + amount * 0.21 + 'em', opacity: 0.85 + amount * 0.15 }}>
+        {typed.slice(split)}
+        {count === text.length && '.'}
+      </span>
+    </span>
+  )
+}
+
 function bayer(x, y) {
   let n = 0
   for (let bit = 0; bit < 3; bit++) {
@@ -36,15 +62,23 @@ function draw(canvas, time) {
 
 export default function SteerHeadline() {
   const ref = useRef(null)
-  const [index, setIndex] = useState(0)
+  const [elapsed, setElapsed] = useState(0.65)
   const [paused, setPaused] = useState(false)
-  const phase = useRef(0)
+  const [reduced, setReduced] = useState(false)
+  const phase = useRef(0.65)
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduced(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
   useEffect(() => {
     const canvas = ref.current
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)')
     let visible = true,
       frame,
       last = 0,
+      painted = 0,
       time = phase.current
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting
@@ -52,44 +86,41 @@ export default function SteerHeadline() {
     observer.observe(canvas)
     function tick(now) {
       const dt = now - last
-      if (visible && !paused && !reduce.matches && dt > 65) {
-        const next = time + Math.min(dt, 100) / 1000
-        if (Math.floor(time / 5) !== Math.floor(next / 5)) setIndex((i) => (i + 1) % words.length)
-        phase.current = time = next
-        draw(canvas, time)
-        last = now
+      if (visible) {
+        time += Math.min(dt, 60) / 1000
+        phase.current = time
+        setElapsed(time)
+        if (now - painted > 65) {
+          draw(canvas, time)
+          painted = now
+        }
       }
-      if (!paused && !reduce.matches) frame = requestAnimationFrame(tick)
+      last = now
+      frame = requestAnimationFrame(tick)
     }
     const repaint = () => draw(canvas, time)
     const theme = new MutationObserver(repaint)
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    function start() {
-      canvas.parentElement.disabled = reduce.matches
-      cancelAnimationFrame(frame)
-      repaint()
-      if (!paused && !reduce.matches) frame = requestAnimationFrame(tick)
-    }
-    reduce.addEventListener('change', start)
-    start()
+    repaint()
+    if (!paused && !reduced) frame = requestAnimationFrame(tick)
     return () => {
-      reduce.removeEventListener('change', start)
       cancelAnimationFrame(frame)
       observer.disconnect()
       theme.disconnect()
     }
-  }, [paused])
+  }, [paused, reduced])
   return (
     <>
-      <h1>
+      <h1 aria-label="Find music like this, with more guitar.">
         Find music like this,
         <br />
-        with <span key={index}>{words[index]}</span>.
+        with <Phrase time={reduced ? 1.9 : elapsed} />
       </h1>
       <button
         className="print"
+        disabled={reduced}
         onClick={() => setPaused(!paused)}
-        aria-label={paused ? 'Resume illustration' : 'Pause illustration'}
+        aria-label={paused ? 'Resume headline and illustration' : 'Pause headline and illustration'}
         aria-pressed={paused}
       >
         <canvas ref={ref} width="272" height="206" />

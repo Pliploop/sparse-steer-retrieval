@@ -36,12 +36,49 @@ async function check() {
     const wait = async (fn) => p.waitForFunction(fn)
     await p.goto(local)
     await L('.record').first().waitFor()
-    for (let i = 0; i < 9; i++) {
+    const grid = require('../website/src/data/steering.json')
+    await L('#method img[src$="method.png"]').waitFor({ state: 'attached' })
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await wait(() => document.querySelector('.print').disabled)
+    assert.equal(await L('.phrase').textContent(), 'more guitar.')
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await wait(() => !document.querySelector('.print').disabled)
+    await click('.print')
+    const paused = await L('.phrase').getAttribute('style')
+    await p.waitForTimeout(140)
+    assert.equal(await L('.phrase').getAttribute('style'), paused)
+    await click('.print')
+    for (let i = 0; i < grid.examples.length; i++) {
+      const { seed, steps } = grid.examples[i]
       await L('#examples select').selectOption(String(i))
       let results = new Set()
       for (let j = 0; j <= 20; j++) {
         await L('input[type=range]').press(j ? 'ArrowRight' : 'Home')
-        let list = await L('.record').allTextContents()
+        const list = await L('.record strong').allTextContents()
+        const step = steps[j]
+        assert.deepEqual(
+          list,
+          [seed, ...step.results].map((id) => grid.tracks[id].title),
+        )
+        if (j) {
+          const previous = steps[j - 1]
+          const changes = await L('.movement').evaluateAll((els) =>
+            els.map((el) => [el.dataset.direction, el.textContent]),
+          )
+          for (const [k, id] of step.results.entries()) {
+            const diff = step.matches[id] - previous.matches[id]
+            const before = previous.results.indexOf(id)
+            assert.equal(changes[k * 2][0], diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat')
+            const shown = Number(changes[k * 2][1].replace('−', '-'))
+            assert(Math.abs(shown - diff) <= 0.000501 && Math.sign(shown) === Math.sign(diff))
+            const [direction, label] = changes[k * 2 + 1]
+            assert.equal(direction, before < 0 || before > k ? 'up' : before < k ? 'down' : 'flat')
+            assert.equal(
+              label,
+              before < 0 ? 'New' : before === k ? '—' : (before > k ? '↑' : '↓') + Math.abs(before - k),
+            )
+          }
+        }
         assert.equal(list.length, 4)
         assert.equal(new Set(list).size, 4)
         results.add(list.join(','))
@@ -61,6 +98,10 @@ async function check() {
     await click('nav button')
     for (let width of [320, 375, 390, 410, 650, 768, 1024, 1400]) {
       await p.setViewportSize({ width, height: 850 })
+      const plot = await L('.graph').boundingBox()
+      const playlist = await L('.records').boundingBox()
+      assert(Math.abs(plot.width - plot.height) < 1)
+      assert(width > 700 ? playlist.x >= plot.x + plot.width : playlist.y >= plot.y + plot.height)
       assert(
         await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         'overflow ' + width,
@@ -73,6 +114,9 @@ async function check() {
     await p.mouse.move(graph.x + 0.2 * graph.width, graph.y + graph.height * 0.5, { steps: 10 })
     await p.mouse.up()
     assert.equal(await L('.graph input').inputValue(), '4')
+    await L('.graph input').press('End')
+    await L('.graph input').press('ArrowLeft')
+    assert.equal(await L('.records-head span').first().textContent(), 'Change from α 1.500')
     console.log('PASS home layout, drag and player')
     await p.goto(local + 'lenses/')
     await wait(() => document.querySelectorAll('.map-card.result').length === 10)

@@ -7,33 +7,7 @@ import { LINKS } from '../theme'
 
 const asset = (path) => import.meta.env.BASE_URL + path
 
-function Features({ label, values, change }) {
-  return (
-    <div>
-      <svg viewBox="0 0 220 90" aria-hidden="true">
-        {values.map((h, i) => (
-          <g key={i}>
-            <rect x={i * 10 + 3} y={80 - h} width="5" height={h} fill="currentColor" />
-            {change[i] && (
-              <rect
-                x={i * 10 + 3}
-                y={80 - h - change[i]}
-                width="5"
-                height={change[i]}
-                fill="var(--blue)"
-              />
-            )}
-          </g>
-        ))}
-      </svg>
-      <span>{label}</span>
-    </div>
-  )
-}
-
 function Method() {
-  const seed = [2, 2, 17, 2, 2, 45, 2, 2, 2, 9, 2, 2, 31, 2, 2, 2, 2, 2, 53, 2, 2, 2]
-  const edit = { 2: 32, 9: 53, 15: 28 }
   return (
     <section id="method">
       <h2>How the search works</h2>
@@ -43,25 +17,27 @@ function Method() {
           similar songs by looking for nearby embeddings.
         </p>
         <p>
-          We use a sparse autoencoder to split an embedding into features. Only a few are active for each
-          song. To ask for more guitar, we need to know which features to turn up.
+          A sparse autoencoder learns patterns that recur across song embeddings. We call each pattern a
+          feature. Each song uses a few of them, and several features together can represent a sound like
+          electric guitar.
         </p>
       </div>
       <figure>
-        <div
-          className="diagram"
-          role="img"
-          aria-label="Schematic. Add the features associated with electric guitar to the starting song’s sparse code, then decode the new query."
-        >
-          <Features label="Starting song" values={seed} change={{}} />
-          <b>+</b>
-          <Features label="“Electric guitar”" values={seed.map(() => 2)} change={edit} />
-          <b>=</b>
-          <Features label="Edited search" values={seed} change={edit} />
+        <div className="method-scroll">
+          <a className="plot" href={asset('method.png')}>
+            <img
+              src={asset('method.png')}
+              width="1900"
+              height="363"
+              loading="lazy"
+              alt="Left, the autoencoder learns a sparse code for each song. Centre, Discover-Then-Name compares individual decoded features with the text electric guitar. Right, sparse inversion searches for a combination of features that matches the text."
+            />
+          </a>
         </div>
         <figcaption>
-          In this example, blue marks the features we turn up. We decode the edited values and search
-          again. The recording stays the same. <a href={asset('method.png')}>Full diagram ↗</a>
+          Each circle in the column <i>s</i> represents a feature. The coloured circles show which ones
+          are active. To search for more electric guitar, we turn up the features associated with that
+          sound and decode the new search query. <a href={asset('method.png')}>Full diagram ↗</a>
         </figcaption>
       </figure>
       <div className="columns explain">

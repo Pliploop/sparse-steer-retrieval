@@ -43,12 +43,13 @@ for ex in examples:
     assert len(ids) == 1
     tid = register(ids[0])
     slider = engine._slider(prompt)
-    steps = []
+    steps, queries = [], []
     with torch.no_grad():
         target = F.normalize(engine.model.text_encoder([prompt]).flatten(), dim=0)
         for step in range(21):
             alpha = ex["alpha"] * step / 20
             query = slider.steer(engine.seed_embedding(tid), alpha).flatten()
+            queries.append(query)
             score = float(F.cosine_similarity(query, target, dim=0))
             seen, picks = {seed["spotify"]}, []
             for track in retrieve_dedup(engine, slider, tid, alpha, k=12):
@@ -63,6 +64,15 @@ for ex in examples:
                     break
             assert len(picks) == 3
             steps.append(dict(alpha=alpha, score=round(score, 5), results=picks))
+        # A track can enter the top three from any slider position. Keep its
+        # affinity at every step so we can show the change even on entry.
+        candidates = sorted({key for s in steps for key in s["results"]})
+        for s, query in zip(steps, queries):
+            matches = {key: round(float(query @ engine.gallery[index[key]]), 6)
+                       for key in candidates}
+            scores = [matches[key] for key in s["results"]]
+            assert all(a >= b - 1e-5 for a, b in zip(scores, scores[1:]))
+            s["matches"] = matches
     print(prompt, steps[0]["score"], steps[-1]["score"], "old", ex["scores"][-1],
           "distinct lists", len({tuple(s["results"]) for s in steps}))
     grids.append(dict(seed=tid, prompt=prompt, steps=steps))
