@@ -162,11 +162,23 @@ body.canvas-page {
   height: 38px;
 }
 :root[data-theme] .canvas-page .music-player {
-  bottom: 60px;
-  height: 68px;
+  bottom: 72px;
+  width: min(612px, calc(100vw - 24px));
+  height: 66px;
   gap: 10px;
-  border-top: 1px solid var(--rule);
+  padding: 8px 18px;
+  border: 1px solid #ffffff96;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, .32);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  box-shadow: 0 6px 24px #23182812, inset 0 1px 0 #ffffff85;
   z-index: 64;
+}
+:root[data-theme='dark'] .canvas-page .music-player {
+  background: rgba(36, 41, 67, .50);
+  border-color: #ffffff24;
+  box-shadow: 0 6px 26px #03041540, inset 0 1px 0 #ffffff14;
 }
 .canvas-page .music-player[hidden] {
   display: none !important;
@@ -238,12 +250,12 @@ body.canvas-page {
   outline-offset: 3px;
 }
 .clip-timeline path {
-  stroke: var(--type);
+  stroke: var(--playing-color);
   stroke-width: 2.2;
   stroke-linecap: round;
 }
 .clip-timeline svg {
-  mask-image: linear-gradient(to right, black var(--position), #0006 var(--position));
+  mask-image: linear-gradient(to right, black var(--position), #000a var(--position));
 }
 .clip-timeline:before {
   content: '';
@@ -254,21 +266,24 @@ body.canvas-page {
   background: var(--blue);
 }
 .canvas-page .control-popover {
-  bottom: 135px;
+  bottom: 151px;
   max-height: calc(100dvh - 168px);
   border-radius: 8px;
 }
+#map-cards .map-card .spatial-content {
+  border-radius: 22px;
+}
 .canvas-page .spatial-content,
 .canvas-page .select-menu {
-  border-radius: 7px;
+  border-radius: 18px;
   box-shadow: 0 6px 22px #11142f12;
   background: var(--sheet);
   border: 1px solid var(--rule);
 }
 .canvas-page .wave-label {
   background: color-mix(in srgb, var(--sheet) 94%, transparent);
-  border-radius: 3px;
-  padding: 2px 5px;
+  border-radius: 10px;
+  padding: 3px 7px;
   width: max-content;
   max-width: 142px;
 }
@@ -283,11 +298,45 @@ body.canvas-page {
 .canvas-page .music-wave .wave-actions {
   background: var(--sheet);
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px #10143314;
 }
 .canvas-page .wave-action {
   width: 32px;
   height: 32px;
+}
+.canvas-page .map-card .spatial-next {
+  border: 0;
+  background: color-mix(in srgb, var(--type) 6%, transparent);
+  padding: 9px 12px;
+  border-radius: 999px;
+}
+.canvas-page .map-card .spatial-next:hover {
+  background: color-mix(in srgb, #ffb000 16%, transparent);
+}
+.canvas-page .spatial-attribute {
+  border-radius: 999px;
+}
+.canvas-page .wave-action:hover {
+  background: color-mix(in srgb, var(--wave-color) 12%, transparent);
+}
+/* Keep the pointer over the song on the way down to the action buttons. */
+.canvas-page .music-wave.actions-below:hover::after {
+  content: '';
+  position: absolute;
+  width: 90px;
+  height: 49px;
+  left: -45px;
+  top: 15px;
+  pointer-events: auto;
+  z-index: -1;
+}
+.canvas-page .music-wave:hover { z-index: 5 }
+.canvas-page .music-wave .wave-actions {
+  left: var(--popup-offset,0px);
+}
+.canvas-page .music-wave .wave-label {
+  left: var(--label-offset,0px);
 }
 .canvas-page .map-stage {
   touch-action: none;
@@ -301,8 +350,8 @@ body.canvas-page {
   background: linear-gradient(
     var(--sheet) 0 52px,
     transparent 84px,
-    transparent calc(100% - 164px),
-    var(--sheet) calc(100% - 126px)
+    transparent calc(100% - 142px),
+    var(--sheet) calc(100% - 60px)
   );
 }
 @media (max-width: 1100px) {
@@ -365,7 +414,7 @@ body.canvas-page {
     padding: 8px 3px;
   }
   :root[data-theme] .canvas-page .music-player {
-    bottom: 58px;
+    bottom: 67px;
     height: 76px;
     gap: 4px;
     padding: 5px 10px 24px;
@@ -451,7 +500,7 @@ body.canvas-page {
 }
 .canvas-page .music-wave.is-playing .wave-live {
   clip-path: inset(0);
-  background: var(--sheet);
+  background: transparent;
 }
 @media (max-width: 365px) {
   .canvas-page .floating-controls .basis-segments button {
@@ -483,7 +532,7 @@ body.canvas-page {
 }
 
 :root[data-theme='dark'] #map-canvas {
-  filter: brightness(1.48) saturate(0.86);
+  filter: brightness(1.26) saturate(1.14);
 }
 .canvas-page .map-stage .wave-label {
   pointer-events: none;

@@ -45,9 +45,11 @@ The waveform does not trigger map redraws. Optional Spotify audio is not analyse
 button changes the starting song.
 
 Zoom into the map to resolve dots into actual frozen clip envelopes. The 64-bin
-relative RMS summaries cover all 109,269 clips (7 MB total), loaded from a 320 KB background file and on-demand catalogue shards. Every on-frame track is drawn as a waveform when zoomed in; only labels and
-controls use collision avoidance. Dense areas use smaller envelopes that grow
-with the available space as you zoom. Click/tap a waveform to play/pause. Only the
+relative RMS summaries cover all 109,269 clips (7 MB total), loaded from a 320 KB background file and on-demand catalogue shards. The map reserves room for each envelope in projection coordinates once per layout.
+An envelope appears when it has at least 28 CSS pixels of horizontal room (22 on phones). Crowded
+tracks stay visible as dots. From 1.6×, hover a dot to expand its envelope or tap
+it to listen. Static bars use per-track contrast scaling to show changes in level
+within a clip. Click or tap a waveform to play or pause. Only the
 playing map waveform uses a live SVG, driven by the same samples as the bottom
 player; its frames do not redraw the cloud. Info opens track details,
 and the star changes the starting song. Mobile long press opens details and never
